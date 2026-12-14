@@ -1,4 +1,4 @@
-import { couponMessage, productMessage } from '../utils/embed.js';
+import { adDisclosure, couponMessage, productMessage } from '../utils/embed.js';
 import { sendTelegramCoupon, sendTelegramOffer, telegramConfigured } from './telegram.js';
 import { sendWhatsappCoupon, sendWhatsappOffer, whatsappConfigured } from './whatsapp.js';
 import { instagramConfigured, sendInstagramOffer } from './instagram.js';
@@ -7,6 +7,8 @@ import { ensureMeliLink } from '../services/mercadolivre.js';
 
 export const postHeader = (env = process.env) => env.POST_HEADER?.trim() || '🚨 PROMOÇÃO ENCONTRADA!';
 export const couponHeader = (env = process.env) => env.COUPON_HEADER?.trim() || '🎟️ CUPOM DE DESCONTO!';
+/** Texto acima do embed no Discord: aviso de publi e o título em negrito. */
+const discordContent = (header, env = process.env) => [adDisclosure(env), `**${header}**`].filter(Boolean).join('\n');
 const discordEnabled = (env = process.env) => env.POST_DISCORD !== 'false';
 const telegramEnabled = (env = process.env) => env.POST_TELEGRAM !== 'false' && telegramConfigured(env);
 const whatsappEnabled = (env = process.env) => env.POST_WHATSAPP === 'true' && whatsappConfigured(env);
@@ -61,7 +63,7 @@ export async function publishOffer(product, { client, discordChannelId, store })
   await ensureMeliLink(product);
   return publish({
     client, discordChannelId,
-    discordMessage: () => productMessage(product, { content: `**${product.header ?? postHeader()}**` }),
+    discordMessage: () => productMessage(product, { content: discordContent(product.header ?? postHeader()) }),
     senders: [
       ['Telegram', telegramEnabled(), () => sendTelegramOffer(product)],
       ['WhatsApp', whatsappEnabled(), () => sendWhatsappOffer(product)],
@@ -73,7 +75,7 @@ export async function publishOffer(product, { client, discordChannelId, store })
 
 export const publishCoupon = (coupon, { client, discordChannelId, store }) => publish({
   client, discordChannelId,
-  discordMessage: () => couponMessage(coupon, { content: `**${couponHeader()}**` }),
+  discordMessage: () => couponMessage(coupon, { content: discordContent(couponHeader()) }),
   senders: [
     ['Telegram', telegramEnabled(), () => sendTelegramCoupon(coupon)],
     ['WhatsApp', whatsappEnabled(), () => sendWhatsappCoupon(coupon)],

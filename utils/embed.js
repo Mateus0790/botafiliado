@@ -5,6 +5,13 @@ const PLATFORM_COLORS = { shopee: 0xEE4D2D, aliexpress: 0xE62E04, mercadolivre: 
 // "na Shopee", mas "no AliExpress" e "no Mercado Livre".
 const PREPOSITION = { shopee: 'na', aliexpress: 'no', mercadolivre: 'no', amazon: 'na' };
 
+/**
+ * Aviso de publicidade no começo de cada post, em todos os destinos. Pelo guia do CONAR para
+ * influenciadores (edição 2026), ganhar comissão com link de afiliado é publicidade e o aviso tem
+ * de estar visível logo de cara. AVISO_PUBLI vazio desliga (não recomendado).
+ */
+export const adDisclosure = (env = process.env) => (env.AVISO_PUBLI ?? '#publi · link de afiliado').trim();
+
 export const buyLabel = (product) => `Comprar ${PREPOSITION[product.platform] ?? 'na'} ${product.platformLabel}`;
 
 // O Discord recusa botão com URL acima de 512 caracteres (links de afiliado longos do AliExpress e

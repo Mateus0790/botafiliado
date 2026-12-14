@@ -37,7 +37,7 @@ test('posta na hora a oferta com o maior desconto acima do mínimo, com o títul
   const result = await runUrgent({ store, sources, publish, now: noon });
   assert.deepEqual(result.posted.map((product) => product.id), ['3']);
   assert.equal(sent[0].header, '🔥 URGENTE: DESCONTO ABSURDO!');
-  assert.match(telegramCaption(sent[0]), /^<b>🔥 URGENTE: DESCONTO ABSURDO!<\/b>/);
+  assert.match(telegramCaption(sent[0]), /^#publi · link de afiliado\n\n<b>🔥 URGENTE: DESCONTO ABSURDO!<\/b>/);
   const again = await runUrgent({ store, sources, publish, now: new Date(noon.getTime() + 60_000) });
   assert.deepEqual(again.posted.map((product) => product.id), ['2'], 'não repete o produto já postado');
 });

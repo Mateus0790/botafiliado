@@ -164,7 +164,7 @@ O que mais derruba conta de afiliado é parecer spam: volume alto, horários cer
   Mude em **Limites por rede** no painel, uma linha por rede (ex.: `x=5/120`).
 - **Não repete texto**: guarda os últimos 30 textos de cada rede e pula um post igual a um recente (o link não conta). Junto com o histórico de produtos, o mesmo produto também não volta.
 - **Varia a frase de abertura** a cada post (configurável), sem repetir a anterior da mesma rede.
-- **Põe o aviso de publicidade no começo** de cada post (`#publi · link de afiliado`, configurável). No Reddit vai no título; no Pinterest, no começo da descrição.
+- **Põe o aviso de publicidade no começo** de cada post (`#publi · link de afiliado`, configurável em **Mensagem**). Vale para todos os destinos: Discord, Telegram, WhatsApp, Instagram e as redes do Composio. No Reddit vai no título; no Pinterest, no começo da descrição.
 - **Não usa hashtags no X** (as regras de automação do X proíbem postar automaticamente sobre assuntos do momento) e mantém poucas hashtags no Instagram.
 - **Reddit só com confirmação**: além do subreddit, é preciso marcar que ele é seu ou permite links de afiliado.
 - **Usa só as APIs oficiais** de cada rede, por meio do Composio; não há navegador simulando pessoa, curtidas ou seguidas automáticas.

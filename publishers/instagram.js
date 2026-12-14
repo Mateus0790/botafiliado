@@ -1,5 +1,5 @@
 import { requestJson } from '../utils/http.js';
-import { buyLabel, originalPriceText } from '../utils/embed.js';
+import { adDisclosure, buyLabel, originalPriceText } from '../utils/embed.js';
 
 /**
  * Instagram pela API oficial com login do Instagram (graph.instagram.com): publica a foto da
@@ -52,7 +52,7 @@ export function instagramCaption(product, { env = process.env, cta = `💬 Comen
   if (product.rating) details.push(`⭐ ${product.rating.toFixed(1)}  ·  ${product.sales.toLocaleString('pt-BR')} vendidos`);
   if (product.freeShipping) details.push('🚚 Frete grátis');
   const header = product.header ?? (env.POST_HEADER?.trim() || '🚨 PROMOÇÃO ENCONTRADA!');
-  const build = (title) => [header, title, details.join('\n'), cta, hashtags(env)].filter(Boolean).join('\n\n');
+  const build = (title) => [adDisclosure(env), header, title, details.join('\n'), cta, hashtags(env)].filter(Boolean).join('\n\n');
   const caption = build(product.title);
   return caption.length <= CAPTION_LIMIT ? caption : build(`${product.title.slice(0, product.title.length - (caption.length - CAPTION_LIMIT) - 1)}…`);
 }

@@ -1,5 +1,5 @@
 import { requestJson } from '../utils/http.js';
-import { buyLabel, couponButtonLabel, couponLines, originalPriceText } from '../utils/embed.js';
+import { adDisclosure, buyLabel, couponButtonLabel, couponLines, originalPriceText } from '../utils/embed.js';
 
 const CAPTION_LIMIT = 1024;
 
@@ -17,7 +17,8 @@ export function telegramCaption(product, { header = `<b>${escapeHtml(product.hea
   const details = [highlights.join('  ·  ')];
   if (product.rating) details.push(`⭐ ${product.rating.toFixed(1)}  ·  ${product.sales.toLocaleString('pt-BR')} vendidos`);
   if (product.freeShipping) details.push('🚚 Frete grátis');
-  const build = (title) => [header, `<b>${escapeHtml(title)}</b>`, details.join('\n')].filter(Boolean).join('\n\n');
+  const notice = adDisclosure() && escapeHtml(adDisclosure());
+  const build = (title) => [notice, header, `<b>${escapeHtml(title)}</b>`, details.join('\n')].filter(Boolean).join('\n\n');
   const caption = build(product.title);
   // Títulos muito longos são cortados para caber no limite de legenda de foto.
   return caption.length <= CAPTION_LIMIT ? caption : build(`${product.title.slice(0, product.title.length - (caption.length - CAPTION_LIMIT) - 1)}…`);
@@ -58,7 +59,7 @@ export async function sendTelegramOffer(product, { env = process.env, chatId = e
 export function telegramCouponText(coupon, { header = process.env.COUPON_HEADER?.trim() || '🎟️ CUPOM DE DESCONTO!' } = {}) {
   // <code> deixa o código copiável com um toque no Telegram.
   const lines = couponLines({ ...coupon, description: coupon.description && escapeHtml(coupon.description) }, { code: (text) => `<code>${escapeHtml(text)}</code>` });
-  return [`<b>${escapeHtml(header)}</b>`, `<b>${escapeHtml(coupon.title)}</b>`, lines.join('\n')].filter(Boolean).join('\n\n');
+  return [adDisclosure() && escapeHtml(adDisclosure()), `<b>${escapeHtml(header)}</b>`, `<b>${escapeHtml(coupon.title)}</b>`, lines.join('\n')].filter(Boolean).join('\n\n');
 }
 
 export async function sendTelegramCoupon(coupon, { env = process.env } = {}) {

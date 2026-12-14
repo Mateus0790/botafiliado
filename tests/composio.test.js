@@ -231,7 +231,32 @@ test('Reddit só posta com a confirmação de que o subreddit é seu; aviso de p
   const [[, , send]] = composioOfferSenders(offer, { store: newStore(), env: { ...baseEnv, COMPOSIO_REDES: 'reddit', COMPOSIO_REDDIT_PROPRIO: 'false' } });
   await assert.rejects(send(), (error) => error.skipped && /subreddit é seu/.test(error.message));
   assert.equal(calls.length, 0);
-  const [[, , sendX]] = composioOfferSenders(offer, { store: newStore(), env: { ...baseEnv, COMPOSIO_REDES: 'x', COMPOSIO_AVISO: '' } });
+  const [[, , sendX]] = composioOfferSenders(offer, { store: newStore(), env: { ...baseEnv, COMPOSIO_REDES: 'x', AVISO_PUBLI: '' } });
   await sendX();
   assert.doesNotMatch(calls[0].body.arguments.text, /publi/);
+});
+
+test('aviso de publi em todos os destinos: Discord, Telegram, WhatsApp e Instagram próprio; vazio desliga', async () => {
+  const { productMessage } = await import('../utils/embed.js');
+  const { telegramCaption, telegramCouponText } = await import('../publishers/telegram.js');
+  const { whatsappText, whatsappCouponText } = await import('../publishers/whatsapp.js');
+  const { instagramCaption } = await import('../publishers/instagram.js');
+  delete process.env.AVISO_PUBLI;
+  for (const text of [telegramCaption(offer), telegramCouponText(coupon), whatsappText(offer), whatsappCouponText(coupon), instagramCaption(offer, { env: {} })]) {
+    assert.match(text, /^#publi · link de afiliado\n\n/);
+  }
+  // Discord: aviso na linha acima do título, fora do embed.
+  for (const [key, value] of Object.entries(baseEnv)) process.env[key] = value;
+  process.env.POST_DISCORD = 'true';
+  process.env.COMPOSIO_REDES = '';
+  let sent;
+  const client = { channels: { fetch: async () => ({ isTextBased: () => true, send: async (message) => { sent = message; } }) } };
+  await publishOffer(offer, { client, discordChannelId: '1', store: newStore() });
+  assert.match(sent.content, /^#publi · link de afiliado\n\*\*/);
+  assert.ok(productMessage(offer).embeds.length);
+
+  process.env.AVISO_PUBLI = '';
+  assert.doesNotMatch(whatsappText(offer), /publi/);
+  assert.doesNotMatch(telegramCaption(offer), /publi/);
+  assert.doesNotMatch(instagramCaption(offer, { env: { AVISO_PUBLI: '' } }), /publi/);
 });

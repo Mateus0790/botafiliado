@@ -28,7 +28,7 @@ afterEach(() => {
 
 test('legenda em HTML escapa o título e mostra preço, desconto e avaliação', () => {
   assert.equal(telegramCaption(offer),
-    '<b>🚨 PROMOÇÃO ENCONTRADA!</b>\n\n<b>Caixa &lt;K12&gt; &amp; Mic</b>\n\n💰 <b>R$ 27,49 a R$ 32,99</b>  ·  🏷️ <b>73% OFF</b>\n⭐ 4.8  ·  5.873 vendidos');
+    '#publi · link de afiliado\n\n<b>🚨 PROMOÇÃO ENCONTRADA!</b>\n\n<b>Caixa &lt;K12&gt; &amp; Mic</b>\n\n💰 <b>R$ 27,49 a R$ 32,99</b>  ·  🏷️ <b>73% OFF</b>\n⭐ 4.8  ·  5.873 vendidos');
   const long = telegramCaption({ ...offer, title: 'x'.repeat(2000) });
   assert.ok(long.length <= 1024);
   assert.match(long, /…<\/b>/);

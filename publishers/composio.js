@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { buyLabel, couponButtonLabel, couponLines, originalPriceText } from '../utils/embed.js';
+import { adDisclosure, buyLabel, couponButtonLabel, couponLines, originalPriceText } from '../utils/embed.js';
 import { instagramCaption, instagramImageUrl } from './instagram.js';
 
 /**
@@ -144,12 +144,8 @@ const errorText = (body) => {
 
 // ---------- textos ----------
 
-/**
- * Aviso de publicidade no começo do post: pelo guia do CONAR para influenciadores (2026), ganhar
- * comissão com link de afiliado é publicidade e precisa estar identificado de forma visível,
- * sem a pessoa precisar abrir "mais". Vazio desliga (não recomendado).
- */
-export const disclosure = (env = process.env) => (env.COMPOSIO_AVISO ?? '#publi · link de afiliado').trim();
+/** Aviso de publicidade (o mesmo de todos os destinos; veja utils/embed.js). */
+const disclosure = adDisclosure;
 
 const DEFAULT_HEADERS = ['🔥 Achado do dia', '💸 Baixou o preço', '🛒 Oferta que encontrei', '👀 Olha esse preço'];
 
@@ -279,7 +275,8 @@ const SENDERS = {
     if (!product.image) throw skip('oferta sem foto');
     // Sem a API própria não há o "comente e receba no direct", então a chamada é configurável.
     const cta = env.COMPOSIO_INSTAGRAM_CTA?.trim() || '🔗 Link na bio';
-    const caption = [disclosure(env), instagramCaption({ ...product, header }, { env, cta })].filter(Boolean).join('\n\n');
+    // A legenda do Instagram já começa com o aviso de publi.
+    const caption = instagramCaption({ ...product, header }, { env, cta });
     return { text: caption, async send() {
       // A ação do Composio pede as hashtags codificadas (# vira %23).
       const container = await executeComposio('INSTAGRAM_POST_IG_USER_MEDIA', { ig_user_id: 'me', image_url: instagramImageUrl(product.image), caption: caption.replace(/#/g, '%23') }, { env });
