@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { buyLabel, couponButtonLabel, couponLines, originalPriceText } from '../utils/embed.js';
 import { instagramCaption, instagramImageUrl } from './instagram.js';
 
@@ -36,6 +37,58 @@ const REQUIRED = {
   reddit: ['COMPOSIO_REDDIT_SUBREDDIT', 'subreddit']
 };
 
+/**
+ * Limites padrão por rede: [posts por dia, minutos entre posts]. São conservadores de propósito,
+ * bem abaixo dos tetos técnicos (ex.: Instagram 100/dia e Threads 250/dia pela API), porque o que
+ * derruba conta de afiliado é parecer spam: volume alto, intervalos fixos e textos repetidos.
+ * O Reddit fica em 1 por dia e só posta com a confirmação de que o subreddit é seu.
+ */
+export const DEFAULT_LIMITS = {
+  x: [8, 90], facebook: [5, 120], threads: [8, 90], linkedin: [2, 360], pinterest: [10, 60], reddit: [1, 1440], instagram: [5, 120]
+};
+const DAY_MS = 24 * 60 * 60 * 1000;
+const RECENT_TEXTS = 30;
+
+/** COMPOSIO_LIMITES: uma linha (ou item separado por vírgula) por rede, "x=8/90" = 8 por dia, 90 min entre posts. */
+export function composioLimits(env = process.env) {
+  const limits = Object.fromEntries(Object.entries(DEFAULT_LIMITS).map(([network, value]) => [network, [...value]]));
+  for (const item of String(env.COMPOSIO_LIMITES ?? '').split(/[\n,]/)) {
+    const match = item.trim().toLowerCase().match(/^(\w+)\s*=\s*(\d+)\s*\/\s*(\d+)$/);
+    if (match && limits[match[1]]) limits[match[1]] = [Number(match[2]), Number(match[3])];
+  }
+  return limits;
+}
+
+/** Variação aleatória do intervalo (0 a 100%), para os posts não saírem em horários certinhos. */
+const jitter = (env) => Math.min(Math.max(Number(env.COMPOSIO_VARIACAO_PCT ?? 30), 0), 100) / 100;
+
+// Sem banco (ex.: testes), guarda o histórico na memória.
+const memory = new Map();
+const settings = (store) => (store?.getSetting ? store : { getSetting: (key) => memory.get(key), setSetting: (key, value) => memory.set(key, value) });
+const readJson = (store, key) => { try { return JSON.parse(settings(store).getSetting(key) ?? '[]'); } catch { return []; } };
+const textHash = (text) => createHash('sha1').update(text.replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim().toLowerCase()).digest('hex').slice(0, 16);
+const clock = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: process.env.TZ || 'America/Sao_Paulo' });
+
+/** Confere limite diário, intervalo mínimo e texto repetido antes de postar. Pula (sem erro) se não pode. */
+export function checkComposioGate(network, text, { store, env = process.env, now = Date.now() } = {}) {
+  const [perDay] = composioLimits(env)[network];
+  const recent = readJson(store, `composio:posts:${network}`).filter((time) => now - time < DAY_MS);
+  if (recent.length >= perDay) throw skip(`limite de ${perDay} posts por dia atingido`);
+  const next = Number(settings(store).getSetting(`composio:next:${network}`) || 0);
+  if (now < next) throw skip(`intervalo mínimo entre posts; próximo liberado às ${clock(next)}`);
+  if (text && readJson(store, `composio:texts:${network}`).includes(textHash(text))) throw skip('texto igual a um post recente');
+}
+
+/** Registra o post e sorteia quando o próximo fica liberado (intervalo + variação aleatória). */
+export function recordComposioPost(network, text, { store, env = process.env, now = Date.now(), random = Math.random } = {}) {
+  const [, minutes] = composioLimits(env)[network];
+  const db = settings(store);
+  const posts = [...readJson(store, `composio:posts:${network}`).filter((time) => now - time < DAY_MS), now];
+  db.setSetting(`composio:posts:${network}`, JSON.stringify(posts));
+  db.setSetting(`composio:next:${network}`, String(Math.round(now + minutes * 60000 * (1 + random() * jitter(env)))));
+  if (text) db.setSetting(`composio:texts:${network}`, JSON.stringify([...readJson(store, `composio:texts:${network}`), textHash(text)].slice(-RECENT_TEXTS)));
+}
+
 export const composioConfigured = (env = process.env) => Boolean(env.COMPOSIO_API_KEY && env.COMPOSIO_USER_ID);
 export const composioEnabled = (env = process.env) => env.POST_COMPOSIO === 'true' && composioConfigured(env);
 
@@ -48,6 +101,8 @@ export function composioNetworks(env = process.env) {
 export function composioMissing(network, env = process.env) {
   const [key, label] = REQUIRED[network] ?? [];
   if (key && !env[key]?.trim()) return `falta o ${label}`;
+  // O Reddit trata autopromoção repetida como spam e a maioria dos subreddits proíbe link de afiliado.
+  if (network === 'reddit' && env.COMPOSIO_REDDIT_PROPRIO !== 'true') return 'confirme no painel que o subreddit é seu ou permite links de afiliado';
   // O Instagram próprio do bot (token da Meta) já posta; postar de novo pelo Composio duplicaria o post.
   if (network === 'instagram' && env.POST_INSTAGRAM === 'true') return 'o Instagram já está ligado pela API própria do bot (página Instagram)';
   return null;
@@ -89,7 +144,29 @@ const errorText = (body) => {
 
 // ---------- textos ----------
 
-const headerText = (product, env) => product.header ?? (env.POST_HEADER?.trim() || '🚨 PROMOÇÃO ENCONTRADA!');
+/**
+ * Aviso de publicidade no começo do post: pelo guia do CONAR para influenciadores (2026), ganhar
+ * comissão com link de afiliado é publicidade e precisa estar identificado de forma visível,
+ * sem a pessoa precisar abrir "mais". Vazio desliga (não recomendado).
+ */
+export const disclosure = (env = process.env) => (env.COMPOSIO_AVISO ?? '#publi · link de afiliado').trim();
+
+const DEFAULT_HEADERS = ['🔥 Achado do dia', '💸 Baixou o preço', '🛒 Oferta que encontrei', '👀 Olha esse preço'];
+
+/** Varia a frase de abertura (sem repetir a anterior da mesma rede) para os posts não saírem iguais. */
+export function pickHeader(product, { env = process.env, store, network = 'all', random = Math.random } = {}) {
+  if (product.header) return product.header;
+  const custom = String(env.COMPOSIO_CABECALHOS ?? '').split(/[\n,]/).map((item) => item.trim()).filter(Boolean);
+  const options = custom.length ? custom : [env.POST_HEADER?.trim() || '🚨 PROMOÇÃO ENCONTRADA!', ...DEFAULT_HEADERS];
+  const key = `composio:header:${network}`;
+  const last = settings(store).getSetting(key);
+  const pool = options.length > 1 ? options.filter((item) => item !== last) : options;
+  const chosen = pool[Math.floor(random() * pool.length)] ?? options[0];
+  settings(store).setSetting(key, chosen);
+  return chosen;
+}
+
+const headerText = (product, env, ctx = {}) => pickHeader(product, { env, ...ctx });
 
 /** "De R$ 399,90 por R$ 299,90 · 25% OFF" */
 function priceLine(product) {
@@ -119,15 +196,15 @@ function fit(title, build, max, size = (text) => text.length) {
   return text;
 }
 
-/** Texto simples com link no fim (Facebook, Threads, LinkedIn, X). */
-export function offerText(product, { env = process.env, details = true } = {}) {
-  return (title) => [headerText(product, env), title, details ? detailLines(product).join('\n') : priceLine(product), `🛒 ${buyLabel(product)}:\n${product.affiliateUrl}`]
+/** Texto simples com o aviso de publi no topo e o link no fim (Facebook, Threads, LinkedIn, X). */
+export function offerText(product, { env = process.env, details = true, header = headerText(product, env) } = {}) {
+  return (title) => [disclosure(env), header, title, details ? detailLines(product).join('\n') : priceLine(product), `🛒 ${buyLabel(product)}:\n${product.affiliateUrl}`]
     .filter(Boolean).join('\n\n');
 }
 
 function couponText(coupon, env) {
   const header = env.COUPON_HEADER?.trim() || '🎟️ CUPOM DE DESCONTO!';
-  return (title) => [header, title, couponLines(coupon, { code: (code) => code }).join('\n'), `🎟️ ${couponButtonLabel(coupon)}:\n${coupon.affiliateUrl}`]
+  return (title) => [disclosure(env), header, title, couponLines(coupon, { code: (code) => code }).join('\n'), `🎟️ ${couponButtonLabel(coupon)}:\n${coupon.affiliateUrl}`]
     .filter(Boolean).join('\n\n');
 }
 
@@ -153,101 +230,113 @@ export const linkedinEscape = (text) => text.replace(/[\\|{}@[\]()<>#*_~]/g, '\\
 
 // ---------- envio por rede ----------
 
+/**
+ * Cada rede devolve { text, send }: o texto (para conferir repetição) e a função que posta.
+ * Antes de postar o bot confere limite, intervalo e repetição; depois registra o post.
+ */
 const SENDERS = {
-  async x(product, { env }) {
-    const text = fit(product.title, offerText(product, { env, details: false }), 280, xLength);
-    return executeComposio('TWITTER_CREATION_OF_A_POST', { text }, { env });
+  x(product, { env, header }) {
+    const text = fit(product.title, offerText(product, { env, header, details: false }), 280, xLength);
+    return { text, send: () => executeComposio('TWITTER_CREATION_OF_A_POST', { text }, { env }) };
   },
-  async facebook(product, { env }) {
-    const message = offerText(product, { env })(product.title);
+  facebook(product, { env, header }) {
     // A ação de post com foto exige imagem; sem ela a oferta não vai para o Facebook.
     if (!product.image) throw skip('oferta sem foto');
-    return executeComposio('FACEBOOK_CREATE_PHOTO_POST', { page_id: env.COMPOSIO_FACEBOOK_PAGE_ID.trim(), url: product.image, message, published: true }, { env });
+    const message = offerText(product, { env, header })(product.title);
+    return { text: message, send: () => executeComposio('FACEBOOK_CREATE_PHOTO_POST', { page_id: env.COMPOSIO_FACEBOOK_PAGE_ID.trim(), url: product.image, message, published: true }, { env }) };
   },
-  async threads(product, { env }) {
-    const text = fit(product.title, offerText(product, { env, details: false }), 500, utf8Length);
+  threads(product, { env, header }) {
+    const text = fit(product.title, offerText(product, { env, header, details: false }), 500, utf8Length);
     const args = product.image ? { media_type: 'IMAGE', image_url: instagramImageUrl(product.image), text } : { media_type: 'TEXT', text };
-    return executeComposio('THREADS_CREATE_AND_SHARE_POST', args, { env });
+    return { text, send: () => executeComposio('THREADS_CREATE_AND_SHARE_POST', args, { env }) };
   },
-  async linkedin(product, { env }) {
-    const commentary = linkedinEscape(fit(product.title, offerText(product, { env }), 2800));
-    return executeComposio('LINKEDIN_CREATE_LINKED_IN_POST', {
-      author: env.COMPOSIO_LINKEDIN_AUTHOR.trim(), commentary, visibility: 'PUBLIC', lifecycleState: 'PUBLISHED'
-    }, { env });
+  linkedin(product, { env, header }) {
+    const text = fit(product.title, offerText(product, { env, header }), 2800);
+    return { text, send: () => executeComposio('LINKEDIN_CREATE_LINKED_IN_POST', {
+      author: env.COMPOSIO_LINKEDIN_AUTHOR.trim(), commentary: linkedinEscape(text), visibility: 'PUBLIC', lifecycleState: 'PUBLISHED'
+    }, { env }) };
   },
-  async pinterest(product, { env }) {
+  pinterest(product, { env }) {
     if (!product.image) throw skip('oferta sem foto');
-    return executeComposio('PINTEREST_CREATE_PIN', {
+    const description = cut([disclosure(env), detailLines(product).join('\n'), buyLabel(product)].filter(Boolean).join('\n\n'), 800);
+    return { text: `${product.title}\n${description}`, send: () => executeComposio('PINTEREST_CREATE_PIN', {
       board_id: env.COMPOSIO_PINTEREST_BOARD_ID.trim(),
       media_source: { source_type: 'image_url', url: instagramImageUrl(product.image) },
-      link: product.affiliateUrl,
-      title: cut(product.title, 100),
-      description: cut([detailLines(product).join('\n'), buyLabel(product)].join('\n\n'), 800),
-      alt_text: cut(product.title, 500)
-    }, { env });
+      link: product.affiliateUrl, title: cut(product.title, 100), description, alt_text: cut(product.title, 500)
+    }, { env }) };
   },
-  async reddit(product, { env }) {
+  reddit(product, { env }) {
     const price = [product.price, product.discount ? `${product.discount}% OFF` : ''].filter(Boolean).join(' · ');
+    // O aviso vai no título, que é o que aparece na listagem do subreddit.
+    const prefix = disclosure(env) ? `[${disclosure(env)}] ` : '';
     const suffix = ` | ${price} (${product.platformLabel})`;
-    return executeComposio('REDDIT_CREATE_REDDIT_POST', {
-      subreddit: env.COMPOSIO_REDDIT_SUBREDDIT.trim().replace(/^\/?r\//i, ''),
-      kind: 'link', url: product.affiliateUrl, title: `${cut(product.title, 300 - suffix.length)}${suffix}`
-    }, { env });
+    const title = `${prefix}${cut(product.title, 300 - prefix.length - suffix.length)}${suffix}`;
+    return { text: title, send: () => executeComposio('REDDIT_CREATE_REDDIT_POST', {
+      subreddit: env.COMPOSIO_REDDIT_SUBREDDIT.trim().replace(/^\/?r\//i, ''), kind: 'link', url: product.affiliateUrl, title
+    }, { env }) };
   },
-  async instagram(product, { env, store }) {
+  instagram(product, { env, header }) {
     if (!product.image) throw skip('oferta sem foto');
-    const limit = Number(env.INSTAGRAM_MAX_PER_DAY || 10);
-    if (store && store.countInstagramPostsSince(new Date(Date.now() - 24 * 60 * 60 * 1000)) >= limit) throw skip(`limite de ${limit} posts por dia atingido`);
     // Sem a API própria não há o "comente e receba no direct", então a chamada é configurável.
     const cta = env.COMPOSIO_INSTAGRAM_CTA?.trim() || '🔗 Link na bio';
-    // A ação do Composio pede as hashtags codificadas (# vira %23).
-    const caption = instagramCaption(product, { env, cta }).replace(/#/g, '%23');
-    const container = await executeComposio('INSTAGRAM_POST_IG_USER_MEDIA', { ig_user_id: 'me', image_url: instagramImageUrl(product.image), caption }, { env });
-    const creationId = container?.id ?? container?.data?.id;
-    if (!creationId) throw new Error('o Composio não devolveu o ID do post');
-    const media = await executeComposio('INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH', { ig_user_id: 'me', creation_id: String(creationId) }, { env });
-    const mediaId = media?.id ?? media?.data?.id;
-    if (mediaId) store?.saveInstagramPost(String(mediaId), product);
-    return media;
+    const caption = [disclosure(env), instagramCaption({ ...product, header }, { env, cta })].filter(Boolean).join('\n\n');
+    return { text: caption, async send() {
+      // A ação do Composio pede as hashtags codificadas (# vira %23).
+      const container = await executeComposio('INSTAGRAM_POST_IG_USER_MEDIA', { ig_user_id: 'me', image_url: instagramImageUrl(product.image), caption: caption.replace(/#/g, '%23') }, { env });
+      const creationId = container?.id ?? container?.data?.id;
+      if (!creationId) throw new Error('o Composio não devolveu o ID do post');
+      return executeComposio('INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH', { ig_user_id: 'me', creation_id: String(creationId) }, { env });
+    } };
   }
 };
 
 const COUPON_SENDERS = {
-  async x(coupon, { env }) {
-    return executeComposio('TWITTER_CREATION_OF_A_POST', { text: fit(coupon.title, couponText(coupon, env), 280, xLength) }, { env });
+  x(coupon, { env }) {
+    const text = fit(coupon.title, couponText(coupon, env), 280, xLength);
+    return { text, send: () => executeComposio('TWITTER_CREATION_OF_A_POST', { text }, { env }) };
   },
-  async threads(coupon, { env }) {
-    return executeComposio('THREADS_CREATE_AND_SHARE_POST', { media_type: 'TEXT', text: fit(coupon.title, couponText(coupon, env), 500, utf8Length) }, { env });
+  threads(coupon, { env }) {
+    const text = fit(coupon.title, couponText(coupon, env), 500, utf8Length);
+    return { text, send: () => executeComposio('THREADS_CREATE_AND_SHARE_POST', { media_type: 'TEXT', text }, { env }) };
   },
-  async linkedin(coupon, { env }) {
-    return executeComposio('LINKEDIN_CREATE_LINKED_IN_POST', {
-      author: env.COMPOSIO_LINKEDIN_AUTHOR.trim(), commentary: linkedinEscape(fit(coupon.title, couponText(coupon, env), 2800)),
-      visibility: 'PUBLIC', lifecycleState: 'PUBLISHED'
-    }, { env });
+  linkedin(coupon, { env }) {
+    const text = fit(coupon.title, couponText(coupon, env), 2800);
+    return { text, send: () => executeComposio('LINKEDIN_CREATE_LINKED_IN_POST', {
+      author: env.COMPOSIO_LINKEDIN_AUTHOR.trim(), commentary: linkedinEscape(text), visibility: 'PUBLIC', lifecycleState: 'PUBLISHED'
+    }, { env }) };
   }
 };
 
 async function sendTo(network, item, senders, options) {
-  const missing = composioMissing(network, options.env);
+  const { env, store } = options;
+  const now = options.now ?? Date.now();
+  const random = options.random ?? Math.random;
+  const missing = composioMissing(network, env);
   if (missing) throw skip(missing);
+  // Confere limite e intervalo antes de montar o texto, para não gastar a variação de cabeçalho à toa.
+  checkComposioGate(network, null, { store, env, now });
+  const header = senders === SENDERS ? pickHeader(item, { env, store, network, random }) : undefined;
+  const { text, send } = senders[network](item, { ...options, header });
+  checkComposioGate(network, text, { store, env, now });
   try {
-    return await senders[network](item, options);
+    const result = await send();
+    recordComposioPost(network, text, { store, env, now, random });
+    return result;
   } catch (error) {
-    if (error.skipped) throw error;
     throw new Error(`${composioDestination(network)}: ${error.message}`);
   }
 }
 
 /** Remetentes no formato do publishers/index.js: [nome, ligado, enviar]. */
-export function composioOfferSenders(product, { store, env = process.env } = {}) {
+export function composioOfferSenders(product, { store, env = process.env, now, random } = {}) {
   if (!composioEnabled(env)) return [];
-  return composioNetworks(env).map((network) => [composioDestination(network), true, () => sendTo(network, product, SENDERS, { env, store })]);
+  return composioNetworks(env).map((network) => [composioDestination(network), true, () => sendTo(network, product, SENDERS, { env, store, now, random })]);
 }
 
-export function composioCouponSenders(coupon, { env = process.env } = {}) {
+export function composioCouponSenders(coupon, { store, env = process.env, now, random } = {}) {
   if (!composioEnabled(env)) return [];
   return composioNetworks(env).filter((network) => BY_ID.get(network).coupons)
-    .map((network) => [composioDestination(network), true, () => sendTo(network, coupon, COUPON_SENDERS, { env })]);
+    .map((network) => [composioDestination(network), true, () => sendTo(network, coupon, COUPON_SENDERS, { env, store, now, random })]);
 }
 
 /** Destinos ativos (para o painel e as mensagens): só as redes sem configuração faltando. */

@@ -71,12 +71,12 @@ export async function publishOffer(product, { client, discordChannelId, store })
   });
 }
 
-export const publishCoupon = (coupon, { client, discordChannelId }) => publish({
+export const publishCoupon = (coupon, { client, discordChannelId, store }) => publish({
   client, discordChannelId,
   discordMessage: () => couponMessage(coupon, { content: `**${couponHeader()}**` }),
   senders: [
     ['Telegram', telegramEnabled(), () => sendTelegramCoupon(coupon)],
     ['WhatsApp', whatsappEnabled(), () => sendWhatsappCoupon(coupon)],
-    ...composioCouponSenders(coupon)
+    ...composioCouponSenders(coupon, { store })
   ]
 });

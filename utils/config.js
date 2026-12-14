@@ -13,7 +13,7 @@ export const SECTIONS = [
   { id: 'telegram', title: 'Telegram', description: 'Bot do @BotFather, administrador do canal com permissão de publicar. Com o seu ID de dono, você cola links no privado do bot e recebe a prévia com ✅ Postar / 🗑 Descartar.' },
   { id: 'whatsapp', title: 'WhatsApp', description: 'Dois modos. "Kit no privado do Telegram" (sem risco): o bot manda a foto e o texto pronto no seu privado do Telegram e você cola no canal. "Conectar por QR code" (não oficial): o bot entra no seu WhatsApp como um aparelho conectado e posta sozinho nos canais e grupos que você escolher; o WhatsApp não autoriza bots assim e pode restringir ou banir o número, então prefira um número só para isso.' },
   { id: 'instagram', title: 'Instagram', description: 'API oficial do Instagram (login do Instagram) com conta Profissional. O bot publica a foto da oferta com "Comente QUERO" na legenda e, a cada 2 minutos, manda o link no direct de quem comentou a palavra-chave e responde o comentário. O token de 60 dias é renovado sozinho.' },
-  { id: 'composio', title: 'Redes pelo Composio', description: 'Posta as ofertas em outras redes sociais pelo Composio (composio.dev): você conecta as contas lá, uma vez, e o bot posta por elas, sem precisar de app nem de acesso à API de cada rede. Crie a chave de API no painel do Composio e use aqui o mesmo ID de usuário (user id) com que as contas foram conectadas. X, Threads e LinkedIn recebem também os cupons; as outras só ofertas com foto. Cada rede tem as próprias regras: o Facebook só posta em Páginas, o Instagram precisa de conta comercial ou de criador e a maioria dos subreddits proíbe links de afiliado (use um subreddit seu).' },
+  { id: 'composio', title: 'Redes pelo Composio', description: 'Posta as ofertas em outras redes sociais pelo Composio (composio.dev): você conecta as contas lá, uma vez, e o bot posta por elas, sem precisar de app nem de acesso à API de cada rede. Crie a chave de API no painel do Composio e use aqui o mesmo ID de usuário (user id) com que as contas foram conectadas. X, Threads e LinkedIn recebem também os cupons; as outras só ofertas com foto. Para não parecer spam, cada rede tem limite por dia e intervalo mínimo com variação aleatória, o bot não repete texto recente e cada post começa com o aviso de publicidade. O Facebook só posta em Páginas, o Instagram precisa de conta comercial ou de criador e a maioria dos subreddits proíbe links de afiliado (use um subreddit seu).' },
   { id: 'shopee', title: 'Shopee', description: 'Shopee Affiliate Open API. Entra na postagem automática e na manual.' },
   { id: 'aliexpress', title: 'AliExpress', description: 'AliExpress Affiliate Open Platform. Entra na postagem automática e na manual.' },
   { id: 'mercadolivre', title: 'Mercado Livre', description: 'App do developers.mercadolivre.com.br para buscar produtos e preços. Para o link de afiliado, escolha o modo: parâmetros matt_word/matt_tool (oficial) ou meli.la pelo Linkbuilder (não oficial: o bot usa um navegador com perfil próprio; faça o login uma vez pelo botão "Fazer login do Mercado Livre" — no PC abre o navegador na tela, no Docker abre a tela do navegador do container no seu navegador, com senha). Se a sessão expirar, o bot para de postar Mercado Livre e avisa no seu privado do Telegram.' },
@@ -78,6 +78,11 @@ export const FIELDS = [
   { key: 'COMPOSIO_LINKEDIN_AUTHOR', section: 'composio', label: 'LinkedIn: autor (urn:li:person:… para o seu perfil ou urn:li:organization:… para uma página)', type: 'text', pattern: /^urn:li:(person|organization):[\w-]+$/, default: '' },
   { key: 'COMPOSIO_PINTEREST_BOARD_ID', section: 'composio', label: 'Pinterest: ID da pasta', type: 'text', pattern: /^\d{5,25}$/, default: '' },
   { key: 'COMPOSIO_REDDIT_SUBREDDIT', section: 'composio', label: 'Reddit: subreddit (sem o r/)', type: 'text', pattern: /^(r\/)?\w{2,21}$/, default: '' },
+  { key: 'COMPOSIO_REDDIT_PROPRIO', section: 'composio', label: 'Reddit: confirmo que o subreddit é meu ou permite links de afiliado (sem isso o bot não posta no Reddit)', type: 'bool', default: 'false' },
+  { key: 'COMPOSIO_AVISO', section: 'composio', label: 'Aviso de publicidade no começo de cada post (o CONAR considera link de afiliado publicidade; vazio desliga, não recomendado)', type: 'text', maxLength: 60, default: '#publi · link de afiliado' },
+  { key: 'COMPOSIO_LIMITES', section: 'composio', label: 'Limites por rede: rede=posts por dia/minutos entre posts, um por linha (padrões: x=8/90, facebook=5/120, threads=8/90, linkedin=2/360, pinterest=10/60, reddit=1/1440, instagram=5/120)', type: 'list', pattern: /^(\w+=\d+\/\d+)(,\w+=\d+\/\d+)*$/, default: '' },
+  { key: 'COMPOSIO_VARIACAO_PCT', section: 'composio', label: 'Variação aleatória do intervalo entre posts (%)', type: 'number', min: 0, max: 100, default: '30' },
+  { key: 'COMPOSIO_CABECALHOS', section: 'composio', label: 'Frases de abertura em rodízio, uma por linha (vazio = texto acima da oferta + 4 variações prontas)', type: 'list', default: '' },
   { key: 'COMPOSIO_INSTAGRAM_CTA', section: 'composio', label: 'Instagram pelo Composio: chamada na legenda (sem o "comente e receba", que só existe na API própria)', type: 'text', maxLength: 120, default: '🔗 Link na bio' },
 
   { key: 'DISCORD_TOKEN', section: 'discord', label: 'Token do bot', type: 'secret', default: '' },
@@ -170,7 +175,9 @@ export function normalizeValue(field, raw) {
   }
   if (field.type === 'list') {
     const items = (Array.isArray(value) ? value : String(value).split(/[\n,]/)).map((item) => String(item).trim()).filter(Boolean);
-    return [...new Set(items)].join(',');
+    const joined = [...new Set(items)].join(',');
+    if (field.pattern && joined && !field.pattern.test(joined.toLowerCase())) throw new Error(`${field.label}: formato inválido.`);
+    return joined;
   }
   value = String(value);
   if (field.type === 'number' || field.type === 'percent') {

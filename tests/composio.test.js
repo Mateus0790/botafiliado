@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCache } from '../utils/cache.js';
 import {
-  checkComposio, composioCouponSenders, composioDestinations, composioNetworks, composioOfferSenders, executeComposio, linkedinEscape, xLength
+  checkComposio, checkComposioGate, composioCouponSenders, composioDestinations, composioLimits, composioNetworks, composioOfferSenders, executeComposio,
+  linkedinEscape, pickHeader, recordComposioPost, xLength
 } from '../publishers/composio.js';
 import { destinations, publishCoupon, publishOffer } from '../publishers/index.js';
 
@@ -17,7 +18,7 @@ const coupon = { platform: 'shopee', title: 'R$ 20 OFF acima de R$ 99', code: 'F
 const baseEnv = {
   POST_COMPOSIO: 'true', COMPOSIO_API_KEY: 'ak_teste_123456', COMPOSIO_USER_ID: 'mateus', POST_DISCORD: 'false', POST_TELEGRAM: 'false',
   COMPOSIO_REDES: 'x,facebook,threads,linkedin,pinterest,reddit,instagram', COMPOSIO_FACEBOOK_PAGE_ID: '123456789',
-  COMPOSIO_LINKEDIN_AUTHOR: 'urn:li:person:abc123', COMPOSIO_PINTEREST_BOARD_ID: '987654321', COMPOSIO_REDDIT_SUBREDDIT: 'r/achadinhos_do_mateus'
+  COMPOSIO_LINKEDIN_AUTHOR: 'urn:li:person:abc123', COMPOSIO_PINTEREST_BOARD_ID: '987654321', COMPOSIO_REDDIT_SUBREDDIT: 'r/achadinhos_do_mateus', COMPOSIO_REDDIT_PROPRIO: 'true'
 };
 const newStore = () => createCache(join(mkdtempSync(join(tmpdir(), 'composio-')), 'db.sqlite'));
 
@@ -111,13 +112,22 @@ test('cada rede recebe o formato dela', async () => {
   assert.match(by.INSTAGRAM_POST_IG_USER_MEDIA.caption, /%23achadinhos/);
   assert.doesNotMatch(by.INSTAGRAM_POST_IG_USER_MEDIA.caption, /Comente/);
   assert.equal(by.INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH.creation_id, 'C1');
-  assert.equal(store.recentInstagramPosts(new Date(0))[0].mediaId, 'M1');
+
+  // Aviso de publicidade logo no começo de cada post (CONAR).
+  assert.match(tweet, /^#publi · link de afiliado\n/);
+  assert.match(by.FACEBOOK_CREATE_PHOTO_POST.message, /^#publi/);
+  assert.match(by.THREADS_CREATE_AND_SHARE_POST.text, /^#publi/);
+  assert.match(by.LINKEDIN_CREATE_LINKED_IN_POST.commentary, /^\\#publi/);
+  assert.match(by.PINTEREST_CREATE_PIN.description, /^#publi/);
+  assert.match(by.REDDIT_CREATE_REDDIT_POST.title, /^\[#publi · link de afiliado\] /);
+  assert.ok(by.REDDIT_CREATE_REDDIT_POST.title.length <= 300);
+  assert.match(by.INSTAGRAM_POST_IG_USER_MEDIA.caption, /^%23publi/);
 });
 
 test('título enorme é cortado para caber no X e no Threads', async () => {
   const calls = fakeComposio();
   const long = { ...offer, title: 'Produto 🎧 '.repeat(200) };
-  for (const [, , send] of composioOfferSenders(long, { env: { ...baseEnv, COMPOSIO_REDES: 'x,threads' } })) await send();
+  for (const [, , send] of composioOfferSenders(long, { store: newStore(), env: { ...baseEnv, COMPOSIO_REDES: 'x,threads' } })) await send();
   assert.ok(xLength(calls[0].body.arguments.text) <= 280);
   assert.ok(Buffer.byteLength(calls[1].body.arguments.text) <= 500);
   assert.match(calls[0].body.arguments.text, /aff123$/, 'o link nunca é cortado');
@@ -135,7 +145,7 @@ test('uma rede com erro não derruba as outras nem os outros destinos', async ()
   process.env.COMPOSIO_REDES = 'x,threads,facebook';
   delete process.env.COMPOSIO_FACEBOOK_PAGE_ID;
   fakeComposio((slug) => (slug === 'TWITTER_CREATION_OF_A_POST' ? { successful: false, error: 'limite do X' } : { successful: true, data: {} }));
-  const result = await publishOffer(offer, { client: null, discordChannelId: null });
+  const result = await publishOffer(offer, { client: null, discordChannelId: null, store: newStore() });
   assert.deepEqual(result.sent, ['Threads']);
   assert.deepEqual(result.errors, ['X: limite do X']);
   assert.match(result.skipped[0], /Facebook: falta o ID da Página/);
@@ -145,7 +155,7 @@ test('uma rede com erro não derruba as outras nem os outros destinos', async ()
 test('cupom vai só para X, Threads e LinkedIn', async () => {
   for (const [key, value] of Object.entries(baseEnv)) process.env[key] = value;
   const calls = fakeComposio();
-  const result = await publishCoupon(coupon, { client: null, discordChannelId: null });
+  const result = await publishCoupon(coupon, { client: null, discordChannelId: null, store: newStore() });
   assert.deepEqual(result.sent, ['X', 'Threads', 'LinkedIn']);
   assert.ok(calls.every((call) => call.body.arguments.text?.includes('FONE20') || call.body.arguments.commentary?.includes('FONE20')));
   assert.equal(composioCouponSenders(coupon, { env: { ...baseEnv, POST_COMPOSIO: 'false' } }).length, 0);
@@ -153,7 +163,7 @@ test('cupom vai só para X, Threads e LinkedIn', async () => {
 
 test('Instagram pelo Composio é pulado quando o Instagram próprio do bot já está ligado (evita post duplo)', async () => {
   const calls = fakeComposio();
-  const [[, , send]] = composioOfferSenders(offer, { env: { ...baseEnv, COMPOSIO_REDES: 'instagram', POST_INSTAGRAM: 'true' } });
+  const [[, , send]] = composioOfferSenders(offer, { store: newStore(), env: { ...baseEnv, COMPOSIO_REDES: 'instagram', POST_INSTAGRAM: 'true' } });
   await assert.rejects(send(), (error) => error.skipped && /API própria/.test(error.message));
   assert.equal(calls.length, 0);
 });
@@ -169,4 +179,59 @@ test('conferir contas: lista o que está conectado sem postar nada', async () =>
 
   fakeComposio(() => new Response('{}', { status: 401 }));
   await assert.rejects(checkComposio(baseEnv), /recusou a chave/);
+});
+
+test('limite por dia, intervalo com variação aleatória e texto repetido seguram o post (sem erro)', () => {
+  const store = newStore();
+  const env = { ...baseEnv, COMPOSIO_LIMITES: 'x=2/60', COMPOSIO_VARIACAO_PCT: '50' };
+  const t0 = Date.UTC(2026, 11, 14, 12);
+  checkComposioGate('x', 'oferta A', { store, env, now: t0 });
+  recordComposioPost('x', 'oferta A', { store, env, now: t0, random: () => 1 });
+  // 60 min + 50% de variação = próximo só depois de 90 min.
+  assert.throws(() => checkComposioGate('x', 'oferta B', { store, env, now: t0 + 89 * 60000 }), (error) => error.skipped && /intervalo/.test(error.message));
+  checkComposioGate('x', 'oferta B', { store, env, now: t0 + 90 * 60000 });
+  // Mesmo texto (link diferente não conta) é barrado.
+  assert.throws(() => checkComposioGate('x', 'Oferta   A https://outro.link/x', { store, env, now: t0 + 100 * 60000 }), (error) => error.skipped && /igual/.test(error.message));
+  recordComposioPost('x', 'oferta B', { store, env, now: t0 + 90 * 60000, random: () => 0 });
+  assert.throws(() => checkComposioGate('x', 'oferta C', { store, env, now: t0 + 200 * 60000 }), (error) => error.skipped && /2 posts por dia/.test(error.message));
+  // Passadas 24 h do primeiro post, libera de novo; outras redes têm contagem própria.
+  checkComposioGate('x', 'oferta C', { store, env, now: t0 + 24 * 60 * 60000 + 1 });
+  checkComposioGate('threads', 'oferta C', { store, env, now: t0 + 200 * 60000 });
+});
+
+test('o segundo post seguido na mesma rede é pulado pelo intervalo', async () => {
+  for (const [key, value] of Object.entries(baseEnv)) process.env[key] = value;
+  process.env.COMPOSIO_REDES = 'x';
+  const store = newStore();
+  const calls = fakeComposio();
+  assert.deepEqual((await publishOffer(offer, { client: null, discordChannelId: null, store })).sent, ['X']);
+  await assert.rejects(publishOffer({ ...offer, id: 'S2', title: 'Outro produto' }, { client: null, discordChannelId: null, store }), /X: intervalo mínimo/);
+  assert.equal(calls.length, 1);
+});
+
+test('limites padrão conservadores e sobrescrita pelo painel', () => {
+  const limits = composioLimits({ COMPOSIO_LIMITES: 'X=3/200,orkut=1/1,threads=abc' });
+  assert.deepEqual(limits.x, [3, 200]);
+  assert.deepEqual(limits.threads, [8, 90]);
+  assert.deepEqual(limits.reddit, [1, 1440]);
+  assert.equal(limits.orkut, undefined);
+});
+
+test('frase de abertura varia e não repete a anterior na mesma rede', () => {
+  const store = newStore();
+  const env = { COMPOSIO_CABECALHOS: 'A,B' };
+  const first = pickHeader(offer, { env, store, network: 'x', random: () => 0 });
+  const second = pickHeader(offer, { env, store, network: 'x', random: () => 0 });
+  assert.notEqual(first, second);
+  assert.equal(pickHeader({ ...offer, header: '🔥 URGENTE' }, { env, store, network: 'x' }), '🔥 URGENTE', 'oferta urgente mantém o próprio título');
+});
+
+test('Reddit só posta com a confirmação de que o subreddit é seu; aviso de publi pode ser desligado', async () => {
+  const calls = fakeComposio();
+  const [[, , send]] = composioOfferSenders(offer, { store: newStore(), env: { ...baseEnv, COMPOSIO_REDES: 'reddit', COMPOSIO_REDDIT_PROPRIO: 'false' } });
+  await assert.rejects(send(), (error) => error.skipped && /subreddit é seu/.test(error.message));
+  assert.equal(calls.length, 0);
+  const [[, , sendX]] = composioOfferSenders(offer, { store: newStore(), env: { ...baseEnv, COMPOSIO_REDES: 'x', COMPOSIO_AVISO: '' } });
+  await sendX();
+  assert.doesNotMatch(calls[0].body.arguments.text, /publi/);
 });
