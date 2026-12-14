@@ -1,4 +1,4 @@
-# Bot Afiliado (Discord, Telegram, WhatsApp e Instagram)
+# Bot Afiliado (Discord, Telegram, WhatsApp, Instagram e outras redes pelo Composio)
 
 Bot em **Node.js** que divulga ofertas com links de afiliado da Shopee, AliExpress e Mercado Livre no Discord e no Telegram, usando somente APIs oficiais (sem scraping). Inclui um **painel web** para configurar tudo sem editar arquivos.
 
@@ -128,6 +128,29 @@ Configuração (API oficial do Instagram com login do Instagram):
 4. **Importante:** com o app em modo de desenvolvimento a Meta só deixa mandar direct para pessoas com função no app (você e testadores). Para responder qualquer seguidor, peça **Acesso avançado** a `instagram_business_manage_comments` e `instagram_business_manage_messages` na **Análise do app** (a Meta pede vídeo mostrando o uso e, às vezes, verificação da empresa).
 
 O token vale 60 dias e o bot o renova sozinho a cada 7. A foto precisa ser JPEG num endereço público: as fotos das lojas já são; se o Instagram recusar a foto de um produto, ele só não vai para o Instagram e o erro aparece nos logs. O bot consulta os comentários em vez de usar webhook porque o painel normalmente roda na rede local, sem HTTPS público.
+
+## Outras redes pelo Composio (X, Facebook, Threads, LinkedIn, Pinterest, Reddit)
+
+Pelo [Composio](https://composio.dev) o bot posta em outras redes sem você criar app nem pedir acesso à API de cada uma: você conecta as contas no Composio, uma vez, e o bot usa a sua chave de API de lá. Cada rede é um destino separado; se uma falhar (limite, conta desconectada), as outras e o Discord/Telegram seguem normalmente e o erro aparece nos logs. O uso conta no seu plano do Composio.
+
+| Rede | O que posta | Precisa de |
+| --- | --- | --- |
+| X (Twitter) | Texto com preço e link (o X mostra a prévia do link). Cupons também. | Conta do X conectada. |
+| Página do Facebook | Foto da oferta com o texto e o link. | Uma **Página** (perfil pessoal não funciona) e o ID dela. |
+| Threads | Foto com texto e link (máx. 500 caracteres). Cupons também. | Conta do Threads conectada. |
+| LinkedIn | Texto com preço e link. Cupons também. | O autor: `urn:li:person:…` (seu perfil) ou `urn:li:organization:…` (página). |
+| Pinterest | Pin com a foto, o título e o link de afiliado. | O ID da pasta onde salvar. |
+| Reddit | Post de link com título e preço. | Um subreddit. A maioria proíbe link de afiliado: use um subreddit seu. |
+| Instagram | Foto com legenda e "🔗 Link na bio" (configurável). | Conta comercial ou de criador. Use se **não** usar o Instagram próprio do bot (acima); com os dois ligados, o Composio é pulado para não postar duas vezes. Sem a API própria não há o "comente QUERO". |
+
+Fotos de ofertas vão para Facebook, Threads, Pinterest e Instagram; oferta sem foto é pulada nessas redes. TikTok ficou de fora: o TikTok só aceita fotos de domínios verificados, e as fotos vêm das lojas.
+
+Configuração:
+
+1. Crie uma conta em composio.dev e, no painel de lá, conecte as contas das redes que quiser.
+2. Pegue a **chave de API** (Settings → API Keys) e o **ID de usuário** (user id) com que as contas foram conectadas (aparece na lista de contas conectadas).
+3. No painel do bot, abra **Outras redes**, cole a chave e o ID, marque as redes e preencha o que cada uma pede (ID da Página, autor do LinkedIn, pasta do Pinterest, subreddit).
+4. Clique em **Conferir contas conectadas**: o bot mostra quais redes estão prontas e o que falta, sem postar nada. Depois ligue **Publicar nas redes do Composio**.
 
 ## Postagem automática (Shopee)
 

@@ -44,7 +44,7 @@ export function matchesKeyword(text, keyword = instagramKeyword()) {
 const hashtags = (env) => (env.INSTAGRAM_HASHTAGS ?? 'achadinhos,promoção,ofertas').split(',')
   .map((tag) => tag.trim().replace(/^#/, '').replace(/[^\p{L}\p{N}_]/gu, '')).filter(Boolean).slice(0, 30).map((tag) => `#${tag}`).join(' ');
 
-export function instagramCaption(product, { env = process.env } = {}) {
+export function instagramCaption(product, { env = process.env, cta = `💬 Comente ${instagramKeyword(env).toUpperCase()} que eu te mando o link no direct!` } = {}) {
   const original = originalPriceText(product);
   const highlights = [`${original ? `De ${original} por ` : ''}💰 ${product.price}`];
   if (product.discount) highlights.push(`🏷️ ${product.discount}% OFF`);
@@ -52,7 +52,6 @@ export function instagramCaption(product, { env = process.env } = {}) {
   if (product.rating) details.push(`⭐ ${product.rating.toFixed(1)}  ·  ${product.sales.toLocaleString('pt-BR')} vendidos`);
   if (product.freeShipping) details.push('🚚 Frete grátis');
   const header = product.header ?? (env.POST_HEADER?.trim() || '🚨 PROMOÇÃO ENCONTRADA!');
-  const cta = `💬 Comente ${instagramKeyword(env).toUpperCase()} que eu te mando o link no direct!`;
   const build = (title) => [header, title, details.join('\n'), cta, hashtags(env)].filter(Boolean).join('\n\n');
   const caption = build(product.title);
   return caption.length <= CAPTION_LIMIT ? caption : build(`${product.title.slice(0, product.title.length - (caption.length - CAPTION_LIMIT) - 1)}…`);
