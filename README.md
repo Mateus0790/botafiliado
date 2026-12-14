@@ -1,4 +1,4 @@
-# Bot Afiliado (Discord, Telegram, WhatsApp e Instagram)
+# Bot Afiliado (Discord, Telegram, WhatsApp, Instagram e outras redes pelo Composio)
 
 Bot em **Node.js** que divulga ofertas com links de afiliado da Shopee, AliExpress e Mercado Livre no Discord e no Telegram, usando somente APIs oficiais (sem scraping). Inclui um **painel web** para configurar tudo sem editar arquivos.
 
@@ -128,6 +128,66 @@ Configuração (API oficial do Instagram com login do Instagram):
 4. **Importante:** com o app em modo de desenvolvimento a Meta só deixa mandar direct para pessoas com função no app (você e testadores). Para responder qualquer seguidor, peça **Acesso avançado** a `instagram_business_manage_comments` e `instagram_business_manage_messages` na **Análise do app** (a Meta pede vídeo mostrando o uso e, às vezes, verificação da empresa).
 
 O token vale 60 dias e o bot o renova sozinho a cada 7. A foto precisa ser JPEG num endereço público: as fotos das lojas já são; se o Instagram recusar a foto de um produto, ele só não vai para o Instagram e o erro aparece nos logs. O bot consulta os comentários em vez de usar webhook porque o painel normalmente roda na rede local, sem HTTPS público.
+
+## Outras redes pelo Composio (X, Facebook, Threads, LinkedIn, Pinterest, Reddit)
+
+Pelo [Composio](https://composio.dev) o bot posta em outras redes sem você criar app nem pedir acesso à API de cada uma: você conecta as contas no Composio, uma vez, e o bot usa a sua chave de API de lá. Cada rede é um destino separado; se uma falhar (limite, conta desconectada), as outras e o Discord/Telegram seguem normalmente e o erro aparece nos logs. Veja abaixo as regras de cada rede e o que o bot faz para segui-las. O uso conta no seu plano do Composio.
+
+| Rede | O que posta | Precisa de |
+| --- | --- | --- |
+| X (Twitter) | Texto com preço e link (o X mostra a prévia do link). Cupons também. | Conta do X conectada. |
+| Página do Facebook | Foto da oferta com o texto e o link. | Uma **Página** (perfil pessoal não funciona) e o ID dela. |
+| Threads | Foto com texto e link (máx. 500 caracteres). Cupons também. | Conta do Threads conectada. |
+| LinkedIn | Texto com preço e link. Cupons também. | O autor: `urn:li:person:…` (seu perfil) ou `urn:li:organization:…` (página). |
+| Pinterest | Pin com a foto, o título e o link de afiliado. | O ID da pasta onde salvar. |
+| Reddit | Post de link com título e preço. | Um subreddit. A maioria proíbe link de afiliado: use um subreddit seu. |
+| Instagram | Foto com legenda e "🔗 Link na bio" (configurável). | Conta comercial ou de criador. Use se **não** usar o Instagram próprio do bot (acima); com os dois ligados, o Composio é pulado para não postar duas vezes. Sem a API própria não há o "comente QUERO". |
+
+Fotos de ofertas vão para Facebook, Threads, Pinterest e Instagram; oferta sem foto é pulada nessas redes. TikTok ficou de fora: o TikTok só aceita fotos de domínios verificados, e as fotos vêm das lojas.
+
+### Regras das redes (para não ter a conta restringida)
+
+O que mais derruba conta de afiliado é parecer spam: volume alto, horários certinhos e textos repetidos. Por isso o bot:
+
+- **Limita cada rede por dia e espaça os posts**, com padrões bem abaixo dos tetos técnicos. O intervalo ganha uma **variação aleatória** (padrão +0 a 30%). Acima do limite, a oferta só não vai para aquela rede (sem erro); os outros destinos seguem.
+
+  | Rede | Padrão: posts por dia / minutos entre posts | Teto técnico da API |
+  | --- | --- | --- |
+  | X | 8 / 90 | — (depende do plano) |
+  | Facebook | 5 / 120 | — |
+  | Threads | 8 / 90 | 250 posts por 24 h |
+  | LinkedIn | 2 / 360 | — |
+  | Pinterest | 10 / 60 | — |
+  | Reddit | 1 / 1440 | — |
+  | Instagram | 5 / 120 | 100 posts por 24 h |
+
+  Mude em **Limites por rede** no painel, uma linha por rede (ex.: `x=5/120`).
+- **Não repete texto**: guarda os últimos 30 textos de cada rede e pula um post igual a um recente (o link não conta). Junto com o histórico de produtos, o mesmo produto também não volta.
+- **Varia a frase de abertura** a cada post (configurável), sem repetir a anterior da mesma rede.
+- **Põe o aviso de publicidade no começo** de cada post (`#publi · link de afiliado`, configurável em **Mensagem**). Vale para todos os destinos: Discord, Telegram, WhatsApp, Instagram e as redes do Composio. No Reddit vai no título; no Pinterest, no começo da descrição.
+- **Não usa hashtags no X** (as regras de automação do X proíbem postar automaticamente sobre assuntos do momento) e mantém poucas hashtags no Instagram.
+- **Reddit só com confirmação**: além do subreddit, é preciso marcar que ele é seu ou permite links de afiliado.
+- **Usa só as APIs oficiais** de cada rede, por meio do Composio; não há navegador simulando pessoa, curtidas ou seguidas automáticas.
+
+O que cada regra oficial diz (consultado em 14/12/2026):
+
+- **X:** proíbe posts automáticos duplicados ou muito parecidos, em uma conta ou em várias; postar automaticamente sobre assuntos do momento; links enganosos ou com redirecionamento enganoso; e tentar driblar limites. Post automático informativo é permitido. [Regras de automação do X](https://help.x.com/pt/rules-and-policies/x-automation)
+- **Facebook e Instagram (Meta):** proíbem postar "em frequências muito altas", de forma manual ou automática, e links que prometem uma coisa e entregam outra; conteúdo repetitivo é sinal para restringir a conta. [Padrões da Comunidade: spam](https://transparency.meta.com/policies/community-standards/spam/), [comportamento inautêntico](https://transparency.meta.com/policies/community-standards/inauthentic-behavior)
+- **Threads:** 250 posts por 24 h pela API e 500 caracteres por post. [Documentação do Threads](https://developers.facebook.com/docs/threads/overview)
+- **Instagram:** 100 posts por 24 h pela API, só fotos JPEG. [Content Publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing/)
+- **Pinterest:** proíbe conteúdo repetitivo ou enganoso para ganhar dinheiro, encher a plataforma de conteúdo repetido, redirecionamento excessivo e automação não aprovada pelo Pinterest (a API oficial, usada pelo Composio, é aprovada). [Diretrizes da comunidade](https://policy.pinterest.com/en-gb/community-guidelines)
+- **LinkedIn:** o Contrato do Usuário proíbe bots e métodos automatizados não autorizados; postar pela API oficial com a sua autorização é o caminho permitido. Como o LinkedIn é uma rede profissional, o padrão é só 2 posts por dia. [Contrato do Usuário](https://www.linkedin.com/legal/user-agreement) (o site do LinkedIn não abriu para consulta automática; o trecho foi lido numa [cópia da ConductAtlas](https://conductatlas.com/platform/linkedin/linkedin-user-agreement/provision/CA-P-023526/prohibition-on-bots-or-inauthentic-automated-engagement/))
+- **Reddit:** a Política de Conteúdo pede conteúdo autêntico em comunidades em que você tem interesse pessoal e proíbe spam; cada subreddit tem regras próprias, e a maioria veta autopromoção e links de afiliado. [Política de Conteúdo](https://redditinc.com/policies/content-policy) (o site do Reddit não abriu para consulta automática; o trecho foi lido no [guia da RedShip](https://redship.io/blog/reddit-self-promotion-rules-2026))
+- **Publicidade (CONAR):** pelo Guia de Publicidade por Influenciadores Digitais (edição 2026, em vigor desde 01/06/2026), comissão por desempenho, como em programas de afiliados, caracteriza publicidade, que precisa ser identificada de forma ostensiva, visível sem precisar abrir "mais", com termos como #publi ou #publicidade. Resumos do guia em [Migalhas](https://www.migalhas.com.br/depeso/456124/guia-conar-2026-o-que-todo-influenciador-precisa-saber-agora) e [Estado de Minas/Uai](https://www.uai.com.br/networking-e-negocios/2026/09/23/ganha-comissao-com-link-de-afiliado-para-o-conar-isso-ja-e-publicidade/)
+
+Os limites ajudam, mas não garantem nada: cada rede decide por conta própria. Comece devagar numa conta nova e acompanhe os avisos de cada rede.
+
+Configuração:
+
+1. Crie uma conta em composio.dev e, no painel de lá, conecte as contas das redes que quiser.
+2. Pegue a **chave de API** (Settings → API Keys) e o **ID de usuário** (user id) com que as contas foram conectadas (aparece na lista de contas conectadas).
+3. No painel do bot, abra **Outras redes**, cole a chave e o ID, marque as redes e preencha o que cada uma pede (ID da Página, autor do LinkedIn, pasta do Pinterest, subreddit e a confirmação de que ele é seu).
+4. Clique em **Conferir contas conectadas**: o bot mostra quais redes estão prontas e o que falta, sem postar nada. Depois ligue **Publicar nas redes do Composio**.
 
 ## Postagem automática (Shopee)
 

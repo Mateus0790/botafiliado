@@ -1,5 +1,5 @@
 import { callTelegram } from './telegram.js';
-import { buyLabel, couponButtonLabel, couponLines, originalPriceText } from '../utils/embed.js';
+import { adDisclosure, buyLabel, couponButtonLabel, couponLines, originalPriceText } from '../utils/embed.js';
 import { sendWhatsappWeb, whatsappWebMode } from './whatsappWeb.js';
 
 /**
@@ -24,12 +24,12 @@ export function whatsappText(product, { header = product.header ?? (process.env.
   const details = [highlights.join('  ·  ')];
   if (product.rating) details.push(`⭐ ${product.rating.toFixed(1)}  ·  ${product.sales.toLocaleString('pt-BR')} vendidos`);
   if (product.freeShipping) details.push('🚚 Frete grátis');
-  return [`*${header}*`, `*${product.title}*`, details.join('\n'), `🛒 ${buyLabel(product)}:\n${product.affiliateUrl}`].join('\n\n');
+  return [adDisclosure(), `*${header}*`, `*${product.title}*`, details.join('\n'), `🛒 ${buyLabel(product)}:\n${product.affiliateUrl}`].filter(Boolean).join('\n\n');
 }
 
 export function whatsappCouponText(coupon, { header = process.env.COUPON_HEADER?.trim() || '🎟️ CUPOM DE DESCONTO!' } = {}) {
   const lines = couponLines(coupon, { code: (text) => `*${text}*` });
-  return [`*${header}*`, `*${coupon.title}*`, lines.join('\n'), `🎟️ ${couponButtonLabel(coupon)}:\n${coupon.affiliateUrl}`,
+  return [adDisclosure(), `*${header}*`, `*${coupon.title}*`, lines.join('\n'), `🎟️ ${couponButtonLabel(coupon)}:\n${coupon.affiliateUrl}`,
     coupon.extraAffiliateUrl && `🛒 ${coupon.extraLabel || 'Link do carrinho'}:\n${coupon.extraAffiliateUrl}`].filter(Boolean).join('\n\n');
 }
 

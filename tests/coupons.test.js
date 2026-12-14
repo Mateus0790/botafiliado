@@ -103,7 +103,7 @@ test('mensagens: código copiável, validade e botão "Pegar cupom"', () => {
   const [button] = discord.components[0].toJSON().components;
   assert.deepEqual([button.label, button.url], ['Pegar cupom no AliExpress', coupon.affiliateUrl]);
   assert.equal(telegramCouponText(coupon),
-    `<b>🎟️ CUPOM!</b>\n\n<b>US$ 5 OFF &lt;hoje&gt;</b>\n\nAcima de R$ 50 &amp; frete\n🎟️ Código: <code>ALI5</code>\n⏰ Válido até ${deadline}`);
+    `#publi · link de afiliado\n\n<b>🎟️ CUPOM!</b>\n\n<b>US$ 5 OFF &lt;hoje&gt;</b>\n\nAcima de R$ 50 &amp; frete\n🎟️ Código: <code>ALI5</code>\n⏰ Válido até ${deadline}`);
   const linkOnly = couponMessage({ ...coupon, platform: 'shopee', code: '' });
   assert.equal(linkOnly.components[0].toJSON().components[0].label, 'Ver promoção na Shopee');
 });

@@ -25,7 +25,7 @@ afterEach(() => {
 
 test('texto do WhatsApp usa *negrito*, ~riscado~ e o link de afiliado', () => {
   assert.equal(whatsappText(offer).replace(/\u00a0/g, ' '),
-    '*🚨 PROMOÇÃO ENCONTRADA!*\n\n*Air Fryer 4L*\n\n~R$ 399,90~ → 💰 *R$ 299,90*  ·  🏷️ *25% OFF*\n⭐ 4.7  ·  1.500 vendidos\n🚚 Frete grátis\n\n🛒 Comprar no Mercado Livre:\nhttps://meli.la/abc');
+    '#publi · link de afiliado\n\n*🚨 PROMOÇÃO ENCONTRADA!*\n\n*Air Fryer 4L*\n\n~R$ 399,90~ → 💰 *R$ 299,90*  ·  🏷️ *25% OFF*\n⭐ 4.7  ·  1.500 vendidos\n🚚 Frete grátis\n\n🛒 Comprar no Mercado Livre:\nhttps://meli.la/abc');
   assert.match(whatsappCouponText({ platform: 'shopee', title: 'Frete grátis', code: 'FRETE10', affiliateUrl: 'https://s.shopee.com.br/x' }), /Código: \*FRETE10\*[\s\S]*Pegar cupom na Shopee:\nhttps:\/\/s\.shopee/);
 });
 
@@ -38,7 +38,7 @@ test('kit do WhatsApp vai para o privado do dono: foto e texto copiável com bot
   await sendWhatsappOffer(offer, { env: { TELEGRAM_BOT_TOKEN: '1:a', TELEGRAM_OWNER_ID: '999' } });
   assert.deepEqual(calls.map((call) => call.method), ['sendPhoto', 'sendMessage']);
   assert.equal(calls[1].payload.chat_id, '999');
-  assert.match(calls[1].payload.text, /<pre>\*🚨 PROMOÇÃO ENCONTRADA!\*/);
+  assert.match(calls[1].payload.text, /<pre>#publi · link de afiliado\n\n\*🚨 PROMOÇÃO ENCONTRADA!\*/);
   assert.match(calls[1].payload.reply_markup.inline_keyboard[0][0].url, /^https:\/\/wa\.me\/\?text=/);
 });
 

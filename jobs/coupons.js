@@ -104,7 +104,7 @@ export const startDue = (coupon, now = new Date()) => Boolean(coupon.startsAt) &
 
 export async function postCoupon(store, coupon, { client, publish = publishCoupon, now = new Date() }) {
   if (couponStatus(coupon, now) === 'expirado') throw new Error('Este cupom já expirou.');
-  const result = await publish(coupon, { client, discordChannelId: process.env.CANAL_POSTAGEM_ID });
+  const result = await publish(coupon, { client, discordChannelId: process.env.CANAL_POSTAGEM_ID, store });
   store.markCouponPosted(coupon.id, now);
   return result;
 }

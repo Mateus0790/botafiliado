@@ -10,6 +10,7 @@ import { checkTelegram, telegramConfigured } from '../publishers/telegram.js';
 import { sendWhatsappOffer, whatsappConfigured, whatsappText } from '../publishers/whatsapp.js';
 import { connectWhatsapp, disconnectWhatsapp, findChannelByLink, listWhatsappTargets, sendWhatsappWebToSelf, setTargets, whatsappWebMode, whatsappWebStatus } from '../publishers/whatsappWeb.js';
 import { checkInstagram, instagramConfigured } from '../publishers/instagram.js';
+import { checkComposio, composioConfigured, composioEnabled } from '../publishers/composio.js';
 import { destinations, publishOffer } from '../publishers/index.js';
 import { registerCommands } from '../commands/index.js';
 import { storesStatus } from '../services/stores.js';
@@ -85,6 +86,7 @@ export function createPanel({ store, bot, autopost, autoCoupons, urgent, logger 
         discord: bot.status(),
         telegram: { configured: telegramConfigured(), enabled: process.env.POST_TELEGRAM !== 'false' },
         instagram: { configured: instagramConfigured(), enabled: process.env.POST_INSTAGRAM === 'true', replies: store.countInstagramReplies() },
+        composio: { configured: composioConfigured(), enabled: composioEnabled() },
         destinations: destinations(channelId),
         autopost: autopost.state(),
         stores: storesStatus(),
@@ -148,6 +150,15 @@ export function createPanel({ store, bot, autopost, autoCoupons, urgent, logger 
       const tipo = { BUSINESS: 'comercial', MEDIA_CREATOR: 'criador de conteúdo' }[result.accountType];
       if (!tipo) throw new Error(`@${result.username} não é uma conta Profissional (tipo: ${result.accountType ?? 'desconhecido'}). Mude para conta comercial ou de criador no app do Instagram.`);
       return { message: `Conectado como @${result.username} (conta ${tipo}). ${store.countInstagramReplies()} link(s) já enviados no direct.` };
+    },
+    async 'test-composio'() {
+      const networks = await checkComposio();
+      if (!networks.length) return { message: 'A chave funciona. Escolha as redes onde postar.' };
+      const ready = networks.filter((item) => item.ready).map((item) => item.label);
+      const pending = networks.filter((item) => !item.ready).map((item) => `${item.label}: ${item.problem}`);
+      const message = [ready.length ? `Prontas: ${ready.join(', ')}.` : 'Nenhuma rede pronta ainda.', ...pending.map((line) => `${line}.`)].join(' ');
+      if (!ready.length) throw new Error(message);
+      return { message: `${message} Nada foi postado.` };
     },
     async 'test-shopee'() {
       const { products } = await searchShopeeOffers('fone bluetooth', { limit: 1 });
